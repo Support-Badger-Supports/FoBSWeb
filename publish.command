@@ -34,7 +34,8 @@ ok()   { printf "  ${grn}ok${off}    %s\n" "$*"; }
 warn() { printf "  ${ylw}note${off}  %s\n" "$*"; }
 die()  { printf "\n  ${red}stopped${off}  %s\n\n" "$*"; printf "Nothing was broken. Fix that and run this again.\n\n"; read -r -p "Press return to close. "; exit 1; }
 
-printf "\n${bold}Publishing %s${off}\n\n" "$DOMAIN"
+DIAGNOSE="no"; [ "${1:-}" = "--diagnose" ] && DIAGNOSE="yes"
+printf "\n${bold}%s %s${off}\n\n" "$([ $DIAGNOSE = yes ] && echo 'Diagnosing' || echo 'Publishing')" "$DOMAIN"
 
 # --- 0. git locks -----------------------------------------------------
 # The folder was prepared over the desktop bridge, which can create files
@@ -99,6 +100,28 @@ if [ -z "${GITHUB_TOKEN:-}" ] && ! security find-generic-password -a "$OWNER" -s
   fi
 fi
 
+if [ "$DIAGNOSE" = "yes" ]; then
+  say ""; say "${bold}Repository${off}"
+  gh GET "/repos/$OWNER/$REPO" | /usr/bin/python3 -c 'import json,sys
+d=json.load(sys.stdin)
+for k in ("full_name","private","default_branch","size","has_pages","created_at"):
+    print(f"  {k:16} {d.get(k)}")' 2>/dev/null || say "  (repository not found)"
+  say ""; say "${bold}Branches on GitHub${off}"
+  git ls-remote --heads "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" 2>&1 | sed "s|$TOKEN|<token>|g" | sed 's/^/  /' | head -10
+  say ""; say "${bold}Your folder${off}"
+  say "  commits        $(git rev-list --count HEAD 2>/dev/null || echo 0)"
+  say "  branch         $(git branch --show-current 2>/dev/null)"
+  say "  uncommitted    $(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  say "  last commit    $(git log -1 --format='%h %s' 2>/dev/null)"
+  say ""; say "${bold}Pages${off}"
+  gh GET "/repos/$OWNER/$REPO/pages" | /usr/bin/python3 -c 'import json,sys
+d=json.load(sys.stdin)
+c=d.get("https_certificate") or {}
+for k,v in (("status",d.get("status")),("cname",d.get("cname")),("https_enforced",d.get("https_enforced")),("cert",c.get("state"))):
+    print(f"  {k:16} {v}")' 2>/dev/null || say "  (Pages not turned on)"
+  say ""; printf "Nothing was changed.\n\n"; read -r -p "Press return to close. "; exit 0
+fi
+
 # --- 2. the repository ------------------------------------------------
 code=$(ghcode GET "/repos/$OWNER/$REPO")
 if [ "$code" = "404" ]; then
@@ -151,39 +174,76 @@ git rev-parse HEAD >/dev/null 2>&1 || die "there are no commits yet and one coul
 git remote remove origin 2>/dev/null || true
 git remote add origin "https://github.com/$OWNER/$REPO.git"
 say ""; say "  pushing ..."
-if git push -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main 2>/tmp/fobs_push_err; then
+PUSHURL="https://$user:$TOKEN@github.com/$OWNER/$REPO.git"
+
+# What refs does GitHub actually have? This is cheap, it answers the question
+# directly, and it is the thing that was missing: the previous version guessed
+# from the push error and then threw git's real message away with 2>/dev/null,
+# so a failure to READ looked identical to a failure to MERGE.
+lsr=$(git ls-remote --heads "$PUSHURL" 2>/tmp/fobs_ls_err)
+lsrc=$?
+if [ $lsrc -ne 0 ]; then
+  say ""
+  say "  ${red}Could not read the repository.${off} Git said:"
+  sed 's/^/    /' /tmp/fobs_ls_err | sed "s|$TOKEN|<token>|g" | head -5
+  die "that is a connection or permissions problem, not your files."
+fi
+nrefs=$(printf '%s' "$lsr" | grep -c . || true)
+if [ "${nrefs:-0}" = "0" ]; then
+  ok "GitHub has no branches yet — this is the first push"
+else
+  ok "GitHub has: $(printf '%s' "$lsr" | awk '{print $2}' | sed 's|refs/heads/||' | tr '\n' ' ')"
+fi
+
+push_now() { git push "$PUSHURL" main 2>/tmp/fobs_push_err; }
+
+if push_now; then
   ok "pushed to main ($(git rev-parse --short HEAD))"
 else
-  err=$(cat /tmp/fobs_push_err)
+  err=$(sed "s|$TOKEN|<token>|g" /tmp/fobs_push_err)
+  say ""
+  say "  ${ylw}The push was refused.${off} Git said:"
+  printf '%s\n' "$err" | grep -v '^remote: *$' | sed 's/^/    /' | head -8
+  say ""
+
   case "$err" in
-    *"non-fast-forward"*|*"fetch first"*|*"rejected"*|*"unrelated"*)
-      # Almost always this: the repository was created on github.com with
-      # "Add a README" ticked, so it has one commit of its own and your folder
-      # has one of its own, and neither descends from the other. Nothing is
-      # wrong and nothing is lost — they just have to be joined up.
+    *"non-fast-forward"*|*"fetch first"*|*"Updates were rejected"*|*"unrelated"*)
+      # The repository was created on github.com with "Add a README" ticked, so
+      # it has a commit of its own and your folder has one of its own, and
+      # neither descends from the other. Nothing is wrong; they have to be joined.
+      say "  Reading what GitHub has ..."
+      if ! git fetch "$PUSHURL" 'refs/heads/*:refs/remotes/gh/*' 2>/tmp/fobs_fetch_err; then
+        say "  ${red}Could not fetch.${off} Git said:"
+        sed "s|$TOKEN|<token>|g" /tmp/fobs_fetch_err | sed 's/^/    /' | head -5
+        die "send me those lines."
+      fi
+      theirs=$(git rev-parse -q --verify refs/remotes/gh/main || git rev-parse -q --verify refs/remotes/gh/master || true)
+      [ -n "$theirs" ] || die "GitHub reported branches but none could be read. Send me this screen."
+      say "  It has ${bold}$(git rev-list --count "$theirs")${off} commit(s): $(git log -1 --format=%s "$theirs")"
+      say "  holding: $(git ls-tree -r --name-only "$theirs" | head -8 | tr '\n' ' ')"
       say ""
-      say "  ${ylw}GitHub has a commit your folder does not.${off}"
-      git fetch -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main 2>/dev/null || \
-        die "could not read what is on GitHub. Check your connection and run this again."
-      remote_n=$(git rev-list --count FETCH_HEAD 2>/dev/null || echo 0)
-      remote_files=$(git ls-tree -r --name-only FETCH_HEAD 2>/dev/null | head -10 | tr '\n' ' ')
-      say "  It has ${bold}${remote_n}${off} commit(s) holding: ${remote_files:-nothing}"
-      say ""
-      say "  I can join them: keep both commits, and where a file exists on both"
-      say "  sides, ${bold}your site's version wins${off}. Nothing is deleted and nothing"
-      say "  is force-pushed."
+      say "  I can join them: both commits kept, and where a file exists on both"
+      say "  sides ${bold}your site's version wins${off}. Nothing deleted, nothing forced."
       read -r -p "  Join them? [y/N] " jn
       [[ "${jn:-}" =~ ^[Yy] ]] || die "left alone. Nothing on GitHub or in your folder changed."
-      if git merge -q --allow-unrelated-histories -X ours FETCH_HEAD \
-           -m "join the repository's initial commit with the site" 2>/tmp/fobs_merge_err; then
+      if git merge --allow-unrelated-histories -X ours "$theirs" \
+           -m "join the repository's initial commit with the site" >/tmp/fobs_merge_out 2>&1; then
         ok "joined ($(git rev-parse --short HEAD))"
       else
-        die "the join did not go cleanly: $(head -3 /tmp/fobs_merge_err). Nothing was pushed. Send me that line."
+        sed 's/^/    /' /tmp/fobs_merge_out | head -6
+        die "the join did not go cleanly. Nothing was pushed. Send me those lines."
       fi
-      git push -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main \
-        || die "the push still failed after joining. Send me this whole screen."
-      ok "pushed to main ($(git rev-parse --short HEAD))" ;;
-    *) die "the push failed: $(echo "$err" | head -3)" ;;
+      if push_now; then ok "pushed to main ($(git rev-parse --short HEAD))"
+      else
+        sed "s|$TOKEN|<token>|g" /tmp/fobs_push_err | sed 's/^/    /' | head -6
+        die "still refused after joining. Send me this whole screen."
+      fi ;;
+    *"Permission"*|*"403"*|*"denied"*)
+      die "the token cannot write to this repository. Make a new one with the whole 'repo' box ticked at https://github.com/settings/tokens/new — then delete the old one from your Keychain by running:  security delete-generic-password -a $OWNER -s fobsweb-publish" ;;
+    *"protected"*)
+      die "main is a protected branch. Turn protection off at https://github.com/$OWNER/$REPO/settings/branches and run this again." ;;
+    *)
+      die "send me the lines above — that is git's own wording and it names the cause." ;;
   esac
 fi
 
