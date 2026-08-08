@@ -1,0 +1,27 @@
+# Git reads the WHOLE line as the pattern, `#` and all — a comment on the same
+# line as a pattern makes that pattern match nothing. Every comment here is on
+# its own line, deliberately. (The intranet lost `public/`, `shots/` and a
+# deploy credential to exactly this, 2 August 2026.)
+
+# macOS
+.DS_Store
+._*
+
+# Node, if anything is ever installed here
+node_modules/
+
+# Screenshots and scratch output from the audit runs
+shots/
+screenshots/
+_pkg/
+
+# Photos pulled by the compliance scan. They are kept on disk so the reason
+# stays auditable, but this repo is PUBLIC and one of them carries UW marks.
+images/_excluded/
+
+# Local editor drafts, if anyone exports one next to the site
+*-edited.html
+
+# Python bytecode from the build scripts
+__pycache__/
+*.pyc
