@@ -107,7 +107,24 @@ if [ "$code" = "404" ]; then
   echo "$out" | grep -q '"full_name"' || die "could not create the repository. GitHub said: $(echo "$out" | head -c 300)"
   ok "created $OWNER/$REPO (public)"
 elif [ "$code" = "200" ]; then
-  ok "$OWNER/$REPO already exists"
+  info=$(gh GET "/repos/$OWNER/$REPO" | /usr/bin/python3 -c \
+    'import json,sys;d=json.load(sys.stdin);print(d.get("private"),d.get("default_branch"),d.get("size"))' 2>/dev/null)
+  set -- $info; priv="${1:-}"; defbr="${2:-main}"
+  ok "$OWNER/$REPO already exists (private: ${priv}, default branch: ${defbr})"
+  # GitHub Pages needs a public repo on a free plan. A private one is why the
+  # site would 404 later with everything else apparently correct.
+  if [ "$priv" = "True" ]; then
+    say ""
+    say "  ${ylw}It is private.${off} GitHub Pages will not serve a private repo on a free plan."
+    read -r -p "  Make it public now? The password gate is what keeps the site private. [y/N] " mk
+    if [[ "${mk:-}" =~ ^[Yy] ]]; then
+      gh PATCH "/repos/$OWNER/$REPO" '{"private":false}' >/dev/null
+      still=$(gh GET "/repos/$OWNER/$REPO" | /usr/bin/python3 -c 'import json,sys;print(json.load(sys.stdin).get("private"))' 2>/dev/null)
+      [ "$still" = "False" ] && ok "now public" || die "GitHub would not make it public. Do it at https://github.com/$OWNER/$REPO/settings (bottom of the page)."
+    else
+      die "Pages cannot serve a private repo on a free plan. Nothing else to do until that changes."
+    fi
+  fi
 else
   die "GitHub returned $code when asked about $OWNER/$REPO"
 fi
@@ -139,8 +156,33 @@ if git push -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main 2>/tmp/fo
 else
   err=$(cat /tmp/fobs_push_err)
   case "$err" in
-    *"non-fast-forward"*|*"fetch first"*|*"rejected"*)
-      die "GitHub has commits your folder does not. Nothing was overwritten. Tell me and I will sort out the merge — do not force this." ;;
+    *"non-fast-forward"*|*"fetch first"*|*"rejected"*|*"unrelated"*)
+      # Almost always this: the repository was created on github.com with
+      # "Add a README" ticked, so it has one commit of its own and your folder
+      # has one of its own, and neither descends from the other. Nothing is
+      # wrong and nothing is lost — they just have to be joined up.
+      say ""
+      say "  ${ylw}GitHub has a commit your folder does not.${off}"
+      git fetch -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main 2>/dev/null || \
+        die "could not read what is on GitHub. Check your connection and run this again."
+      remote_n=$(git rev-list --count FETCH_HEAD 2>/dev/null || echo 0)
+      remote_files=$(git ls-tree -r --name-only FETCH_HEAD 2>/dev/null | head -10 | tr '\n' ' ')
+      say "  It has ${bold}${remote_n}${off} commit(s) holding: ${remote_files:-nothing}"
+      say ""
+      say "  I can join them: keep both commits, and where a file exists on both"
+      say "  sides, ${bold}your site's version wins${off}. Nothing is deleted and nothing"
+      say "  is force-pushed."
+      read -r -p "  Join them? [y/N] " jn
+      [[ "${jn:-}" =~ ^[Yy] ]] || die "left alone. Nothing on GitHub or in your folder changed."
+      if git merge -q --allow-unrelated-histories -X ours FETCH_HEAD \
+           -m "join the repository's initial commit with the site" 2>/tmp/fobs_merge_err; then
+        ok "joined ($(git rev-parse --short HEAD))"
+      else
+        die "the join did not go cleanly: $(head -3 /tmp/fobs_merge_err). Nothing was pushed. Send me that line."
+      fi
+      git push -q "https://$user:$TOKEN@github.com/$OWNER/$REPO.git" main \
+        || die "the push still failed after joining. Send me this whole screen."
+      ok "pushed to main ($(git rev-parse --short HEAD))" ;;
     *) die "the push failed: $(echo "$err" | head -3)" ;;
   esac
 fi

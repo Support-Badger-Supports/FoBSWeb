@@ -88,8 +88,18 @@ browser, so someone who clicks "View Source" can read it. It is right for
 The scripts stop with a plain sentence rather than a stack trace. Send me that
 sentence.
 
-Two known ones:
+Three known ones:
 
+- **"GitHub has commits your folder does not"** — this happens when the
+  repository was made on github.com with **"Add a README"** ticked. GitHub made
+  one commit, your folder has its own, and neither descends from the other. It
+  is not damage. The script now offers to join them: both commits are kept, and
+  where a file exists on both sides the site's version wins. Nothing is deleted
+  and nothing is force-pushed. Answer `y`.
+- **The site 404s with everything else looking right** — the repository is
+  private, and GitHub Pages will not serve a private repo on a free plan. The
+  script now checks this and offers to make it public. The password gate is what
+  keeps the site private, not the repo setting.
 - **"Unable to create index.lock"** — both scripts clear this automatically now.
   It came from the folder being prepared over the desktop bridge, which can make
   files but not delete them, so git's own lock files were left behind.
