@@ -127,7 +127,7 @@ if (!REFLEX_ONLY) {
   //    portready gate caught the address it existed to look for, in its own comment.)
   {
     const ALLOWED = new Set([".html", ".css", ".js", ".json", ".jpg", ".webp", ".png", ".svg",
-      ".woff2", ".xml", ".txt", ".md", ".mjs", ".py", ".toml", ".ico", ""]);
+      ".woff2", ".xml", ".txt", ".md", ".mjs", ".py", ".toml", ".ico", ".command", ""]);
     const skip = new Set([".git", "node_modules", "_excluded", "shots", "screenshots", "_pkg", "__pycache__"]);
     const bad = [];
     let scanned = 0, scannedBytes = 0;
@@ -142,7 +142,7 @@ if (!REFLEX_ONLY) {
         const dotted = e.name.startsWith(".");
         const ext = (!dotted && e.name.includes(".")) ? e.name.slice(e.name.lastIndexOf(".")) : "";
         if (!ALLOWED.has(ext)) bad.push(`${r} (unexpected type ${ext})`);
-        if (/\.(html|css|js|mjs|json|md|py)$/.test(e.name)) {
+        if (/\.(html|css|js|mjs|json|md|py|command|sh)$/.test(e.name)) {
           const s = readFileSync(p, "utf8"); scannedBytes += s.length;
           // Live credentials only. A documented SHAPE ending in an ellipsis is
           // instructions, not a secret — DEPLOY.md has to be able to say what a
