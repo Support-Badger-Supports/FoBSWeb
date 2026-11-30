@@ -2,6 +2,10 @@
 
 Website of Friends of Badger Supports. Static HTML, no frameworks, built to be edited by non-technical staff on the live page.
 
+
+
+**Status:** Pre-launch — the site is behind its pre-launch password gate. Support Badger Supports, Inc. is planned to take effect on 1 January 2027, and the site launches with it.
+
 ## Layout
 - Root `.html` files are **generated** — do not edit them directly. Edit `tools/bodies/*.html`, then run `python3 tools/gen.py`. Shared header, footer, and crisis bar live in `tools/gen.py`.
 - `assets/styles.css` — the whole design system. `assets/site.js` — motion + Wall of Support. `assets/gate.js` — pre-launch password. `assets/editor.js` + `assets/icons.js` — the on-page editor (behind `?edit`). `assets/finder.js` — filters the statically rendered Resource Finder; its data lives in `tools/finder-data.json` and is rendered by `tools/genfinder.py`.
