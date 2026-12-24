@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friends of Badger Supports — website preview</title>
+<style>
+  :root{ --green:#006747; --coral:#CF5655; --ink:#1b1b1b; }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:#e9e6e0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink)}
+  #stage{position:fixed;inset:0;display:flex;justify-content:center;background:#e9e6e0}
+  #frame{border:0;width:100%;height:100%;background:#fff;transition:width .2s ease}
+  #stage.narrow #frame{box-shadow:0 0 0 1px rgba(0,0,0,.12),0 18px 50px rgba(0,0,0,.18)}
+
+  /* ---- preview control: a small pill, bottom-right, collapsed by default ---- */
+  #pill{position:fixed;right:16px;bottom:16px;z-index:10;font-size:14px}
+  #toggle{display:flex;align-items:center;gap:8px;background:var(--green);color:#fff;border:0;
+          border-radius:999px;padding:11px 17px;font:inherit;font-weight:700;cursor:pointer;
+          box-shadow:0 6px 18px rgba(0,0,0,.24)}
+  #toggle:hover{background:#00553b}
+  #toggle:focus-visible,#panel a:focus-visible,#panel button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+  #dot{width:8px;height:8px;border-radius:50%;background:#8fd6b4;display:inline-block}
+
+  #panel{display:none;position:absolute;right:0;bottom:56px;width:288px;max-height:78vh;overflow:auto;
+         background:#fff;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.26);padding:14px}
+  #panel.open{display:block}
+  #panel h2{margin:0 0 2px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6a6a6a}
+  #panel .sub{margin:0 0 10px;font-size:12px;color:#6a6a6a;line-height:1.45}
+  #pages{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid #e7e4de}
+  #pages li{border-bottom:1px solid #e7e4de}
+  #pages a{display:block;padding:8px 6px;color:var(--ink);text-decoration:none;border-radius:6px}
+  #pages a:hover{background:#f2efe9}
+  #pages a[aria-current="page"]{font-weight:700;color:var(--green);background:#eef5f2}
+  .row{display:flex;gap:6px;margin-bottom:10px}
+  .row button{flex:1;padding:7px 0;font:inherit;font-size:13px;background:#f2efe9;border:1px solid #ddd8d0;
+              border-radius:8px;cursor:pointer}
+  .row button[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+  #note{font-size:11.5px;line-height:1.5;color:#6a6a6a;margin:0;padding-top:10px;border-top:1px solid #e7e4de}
+
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(12px);z-index:20;
+         background:#1b1b1b;color:#fff;padding:11px 16px;border-radius:10px;font-size:13.5px;max-width:88vw;
+         opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  @media print{ #pill,#toast{display:none} }
+</style>
+</head>
+<body>
+
+<div id="stage"><iframe id="frame" title="Friends of Badger Supports website preview"></iframe></div>
+
+<div id="pill">
+  <div id="panel" role="dialog" aria-label="Preview controls">
+    <h2>Preview</h2>
+    <p class="sub">Friends of Badger Supports &mdash; the whole site in one offline file.</p>
+    <div class="row" role="group" aria-label="Screen width">
+      <button data-w="360">360</button>
+      <button data-w="768">768</button>
+      <button data-w="0" aria-pressed="true">Full</button>
+    </div>
+    <ul id="pages"></ul>
+    <p id="note">Every page, photo, style and script is inside this one file &mdash; no internet needed.
+      Two things differ from the live site on purpose: the headline font falls back if you&rsquo;re offline,
+      and &ldquo;Leave this site&rdquo; shows a note here instead of really navigating away.</p>
+  </div>
+  <button id="toggle" aria-expanded="false" aria-controls="panel"><span id="dot"></span>Preview</button>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="application/json" id="bundle">/*__BUNDLE__*/</script>
+<script>
+(function(){
+  var B = JSON.parse(document.getElementById('bundle').textContent);
+  var frame = document.getElementById('frame');
+  var stage = document.getElementById('stage');
+  var panel = document.getElementById('panel');
+  var toggle = document.getElementById('toggle');
+  var list  = document.getElementById('pages');
+  var toast = document.getElementById('toast');
+  var current = B.order[0];
+
+  function assemble(fn){
+    var html = B.pages[fn].html;
+    html = html.replace('%%FONTCSS%%', '<style>' + (B.fontcss||'') + '</style>');
+    html = html.replace('%%CSS%%', '<style>' + B.css + '</style>');
+    html = html.replace('%%JS:site%%',   '<script>' + B.js.site   + '<\/script>');
+    html = html.replace('%%JS:finder%%', '<script>' + B.js.finder + '<\/script>');
+    html = html.replace('%%JS:icons%%',  '<script>' + (B.js.icons||'')  + '<\/script>');
+    html = html.replace('%%JS:editor%%', '<script>' + (B.js.editor||'') + '<\/script>');
+    html = html.replace(/%%IMG:([^%]+)%%/g, function(_, k){ return B.img[k] || ''; });
+    return html;
+  }
+
+  function go(href){
+    var parts = String(href).split('#');
+    var fn = parts[0] || current;
+    var hash = parts[1] ? '#' + parts[1] : '';
+    if(!B.pages[fn]) fn = '404.html';
+    current = fn;
+    var doc = assemble(fn);
+    if(hash) doc = doc.replace('<head>', '<head><script>window.__FOBS_HASH__=' + JSON.stringify(hash) + '<\/script>');
+    frame.srcdoc = doc;
+    document.title = B.pages[fn].label + ' — FoBS website preview';
+    mark();
+  }
+
+  function mark(){
+    [].forEach.call(list.querySelectorAll('a'), function(a){
+      if(a.dataset.fn === current) a.setAttribute('aria-current','page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  B.order.forEach(function(fn){
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + fn; a.textContent = B.pages[fn].label; a.dataset.fn = fn;
+    a.addEventListener('click', function(e){ e.preventDefault(); go(fn); });
+    li.appendChild(a); list.appendChild(li);
+  });
+
+  toggle.addEventListener('click', function(){
+    var open = panel.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && panel.classList.contains('open')){
+      panel.classList.remove('open'); toggle.setAttribute('aria-expanded','false'); toggle.focus();
+    }
+  });
+
+  [].forEach.call(panel.querySelectorAll('[data-w]'), function(b){
+    b.addEventListener('click', function(){
+      var w = parseInt(b.dataset.w, 10);
+      [].forEach.call(panel.querySelectorAll('[data-w]'), function(o){ o.setAttribute('aria-pressed','false'); });
+      b.setAttribute('aria-pressed','true');
+      if(w){ frame.style.width = w + 'px'; stage.classList.add('narrow'); }
+      else { frame.style.width = '100%'; stage.classList.remove('narrow'); }
+    });
+  });
+
+  var tid;
+  function say(msg){
+    toast.textContent = msg; toast.classList.add('show');
+    clearTimeout(tid); tid = setTimeout(function(){ toast.classList.remove('show'); }, 4200);
+  }
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if(d.fobsNav) go(d.fobsNav);
+    if(d.fobsExit) say('Quick exit fired. On the live site this replaces the page with Google — here it stays put so the preview survives.');
+  });
+
+  go(current);
+})();
+</script>
+</body>
+</html>
